@@ -1,0 +1,33 @@
+# Builds every supported platform binary and publishes them as a GitHub
+# Release whenever a version tag (v*) is pushed. This replaces the manual
+# build.sh + upload flow used for v1.0.0.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Run tests
+        run: go test ./...
+
+      - name: Cross-compile all platforms
+        run: ./build.sh "${GITHUB_REF_NAME}"
+
+      - name: Publish release with binaries
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true

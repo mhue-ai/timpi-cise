@@ -296,6 +296,12 @@ type Browser struct {
 	SnippetSelector string `json:"snippet_selector"` // snippet within an item
 	ConsentSelector string `json:"consent_selector"` // cookie-consent accept button
 
+	// EmptySelector matches an element the site renders when a search finishes
+	// with zero results (timpi.com shows a "No results found." panel). When it
+	// appears the query is reported as a successful zero-result immediately,
+	// instead of waiting out the full render timeout.
+	EmptySelector string `json:"empty_selector"`
+
 	// TimeoutSeconds bounds how long to wait for results to render.
 	TimeoutSeconds int `json:"timeout_seconds"`
 }
@@ -380,6 +386,7 @@ func Default() Config {
 			TitleSelector:   "a.title",
 			SnippetSelector: ".description",
 			ConsentSelector: ".iubenda-cs-accept-btn",
+			EmptySelector:   ".no-results-image",
 			TimeoutSeconds:  30,
 		},
 		Server: Server{Addr: "127.0.0.1:8770"},
@@ -519,6 +526,9 @@ func (c *Config) Sanitize() {
 	}
 	if strings.TrimSpace(c.Browser.TitleSelector) == "" {
 		c.Browser.TitleSelector = "a.title"
+	}
+	if strings.TrimSpace(c.Browser.EmptySelector) == "" {
+		c.Browser.EmptySelector = ".no-results-image"
 	}
 	if c.Browser.TimeoutSeconds <= 0 {
 		c.Browser.TimeoutSeconds = 30
