@@ -141,7 +141,7 @@
       <a class="btn btn-primary" href="https://github.com/mhue-ai/timpi-cise/releases/latest">Download</a>
       <a class="btn btn-ghost" href="https://github.com/mhue-ai/timpi-cise">View on GitHub</a>
     </div>
-    <p class="subnote">Windows · macOS · Linux · Raspberry Pi</p>
+    <p class="subnote">Windows · macOS · Linux · Raspberry Pi<span id="release-ver"></span></p>
 
     <div class="mock" role="img" aria-label="Terminal showing the app starting and opening a dashboard">
       <div class="bar"><span style="background:#ff5f57"></span><span style="background:#febc2e"></span><span style="background:#28c840"></span></div>
@@ -261,5 +261,17 @@ go build -o timpicise ./cmd/timpicise
   </div>
 </footer>
 
+<script>
+// Show the current release version next to the platform list. Purely
+// cosmetic: if the API is unreachable the span just stays empty.
+fetch("https://api.github.com/repos/mhue-ai/timpi-cise/releases/latest")
+  .then(function (r) { return r.ok ? r.json() : null; })
+  .then(function (rel) {
+    if (rel && rel.tag_name) {
+      document.getElementById("release-ver").textContent = " · " + rel.tag_name;
+    }
+  })
+  .catch(function () {});
+</script>
 </body>
 </html>
