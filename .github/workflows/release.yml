@@ -1,11 +1,18 @@
 # Builds every supported platform binary and publishes them as a GitHub
-# Release whenever a version tag (v*) is pushed. This replaces the manual
-# build.sh + upload flow used for v1.0.0.
+# Release. Runs when a version tag (v*) is pushed, and can also be started
+# manually (workflow_dispatch) for an existing tag — e.g. to re-publish a
+# release whose original run failed.
 name: Release
 
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to build and publish (e.g. v1.0.1)"
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -13,8 +20,12 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_TAG }}
 
       - uses: actions/setup-go@v5
         with:
@@ -24,10 +35,11 @@ jobs:
         run: go test ./...
 
       - name: Cross-compile all platforms
-        run: ./build.sh "${GITHUB_REF_NAME}"
+        run: bash build.sh "${RELEASE_TAG}"
 
       - name: Publish release with binaries
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ env.RELEASE_TAG }}
           files: dist/*
           generate_release_notes: true
