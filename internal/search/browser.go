@@ -145,8 +145,12 @@ func (a *browserAdapter) searchOnce(ctx context.Context, query string) (Result, 
 	// Blazor app stays bootstrapped and results render fully). The runner gives
 	// generation and the search independent time budgets, so a slow model can no
 	// longer cancel this search mid-flight and leave the tab in a bad state.
+	// The browser context gets a little slack beyond the render deadline so
+	// that, when the poll below gives up, the final extraction still has a live
+	// context to run on — otherwise a zero-result page would surface as
+	// "context deadline exceeded" instead of a clean zero-result.
 	timeout := time.Duration(a.cfg.TimeoutSeconds) * time.Second
-	tctx, cancel := context.WithTimeout(brCtx, timeout)
+	tctx, cancel := context.WithTimeout(brCtx, timeout+5*time.Second)
 	defer cancel()
 	// Also respect the caller's context (loop shutdown / overall bound).
 	tctx, cancel2 := mergeDone(tctx, ctx)
@@ -186,7 +190,8 @@ func (a *browserAdapter) searchOnce(ctx context.Context, query string) (Result, 
 	// can otherwise return just the first item). The count must be stable across
 	// two consecutive reads (~1s) before we proceed.
 	itemSel := a.cfg.ItemSelector
-	var count, stableFor int
+	emptySel := a.cfg.EmptySelector
+	var count, stableFor, emptyFor int
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
 		var c int
@@ -199,6 +204,22 @@ func (a *browserAdapter) searchOnce(ctx context.Context, query string) (Result, 
 			}
 		} else {
 			stableFor = 0
+		}
+		// A rendered "no results" marker means the search finished empty — stop
+		// waiting once it has been visible on two consecutive reads (~1s), rather
+		// than burning the whole render timeout.
+		if c == 0 && emptySel != "" {
+			var e int
+			if err := chromedp.Run(tctx, chromedp.Evaluate(countJS(emptySel), &e)); err == nil && e > 0 {
+				if emptyFor++; emptyFor >= 2 {
+					return Result{Query: query, Status: 200, LatencyMS: time.Since(start).Milliseconds(),
+						Note: "page reported no results for this query"}, nil
+				}
+			} else {
+				emptyFor = 0
+			}
+		} else {
+			emptyFor = 0
 		}
 		count = c
 		select {
