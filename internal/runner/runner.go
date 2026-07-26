@@ -274,8 +274,16 @@ func (r *Runner) step(stop <-chan struct{}) time.Duration {
 	genCancel()
 
 	// The search gets a fresh, independent budget so it is never shortened by a
-	// slow generation step.
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	// slow generation step. In browser mode the budget follows the configured
+	// render timeout (plus slack for navigation and teardown) so raising
+	// browser.timeout_seconds past 60 is not silently capped here.
+	budget := 60 * time.Second
+	if cfg.Mode == config.ModeBrowser {
+		if b := time.Duration(cfg.Browser.TimeoutSeconds)*time.Second + 15*time.Second; b > budget {
+			budget = b
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), budget)
 	defer cancel()
 	result, err := adapter.Search(ctx, q.Text)
 
