@@ -373,7 +373,10 @@ func (s *Server) handleLLMModels(w http.ResponseWriter, r *http.Request) {
 	if body.BaseURL == "" {
 		body.BaseURL = cur.BaseURL
 	}
-	if body.APIKey == "" {
+	// The saved key is only ever sent to the server it was saved for. Filling it
+	// in for a caller-supplied base URL would let any client that can reach this
+	// port exfiltrate the stored key by pointing base_url at itself.
+	if body.APIKey == "" && body.BaseURL == cur.BaseURL {
 		body.APIKey = cur.APIKey
 	}
 

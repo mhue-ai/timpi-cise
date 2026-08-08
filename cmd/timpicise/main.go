@@ -3,8 +3,9 @@
 // terms, phrases, and questions and issues at most one query per minute, with a
 // local web dashboard showing results and execution metrics.
 //
-// By default it runs in "dry-run" mode and sends nothing over the network; the
-// user opts into a live mode (public-web or official-api) from the dashboard.
+// The default mode is "browser" (real timpi.com searches via an installed
+// Chrome/Edge/Chromium), but nothing is sent until the user presses Start; a
+// network-free "dry-run" mode is available for practice.
 package main
 
 import (
@@ -96,7 +97,7 @@ func run() error {
 	if !bindLocal {
 		if *expose {
 			allowLAN = true
-			logger.Warn("dashboard exposed to the network", "addr", cfg.Server.Addr)
+			logger.Warn("dashboard exposed to the network — it has no authentication, so anyone who can reach this address can reconfigure the tool and read saved settings", "addr", cfg.Server.Addr)
 		} else {
 			logger.Warn("bound to a non-loopback address without --expose; the DNS-rebinding guard will reject non-local requests. Pass --expose to allow LAN access.", "addr", cfg.Server.Addr)
 		}

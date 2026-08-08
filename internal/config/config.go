@@ -58,8 +58,8 @@ const (
 
 // Config is the full application configuration.
 type Config struct {
-	// Mode selects how queries are executed. One of ModeDryRun, ModePublicWeb,
-	// ModeOfficialAPI.
+	// Mode selects how queries are executed. One of ModeBrowser (the default),
+	// ModeDryRun, ModePublicWeb, ModeOfficialAPI.
 	Mode string `json:"mode"`
 
 	// PollSeconds is the delay between queries. Clamped to >= MinPollSeconds.

@@ -37,6 +37,9 @@ jobs:
       - name: Cross-compile all platforms
         run: bash build.sh "${RELEASE_TAG}"
 
+      - name: Generate checksums
+        run: cd dist && sha256sum * > SHA256SUMS
+
       - name: Publish release with binaries
         uses: softprops/action-gh-release@v2
         with:

@@ -79,7 +79,7 @@ func Open(path string, log *slog.Logger) (*Writer, error) {
 			}
 		}
 	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|os.O_APPEND, 0o644)
 	if err != nil {
 		return nil, err
 	}
@@ -88,6 +88,20 @@ func Open(path string, log *slog.Logger) (*Writer, error) {
 	if err != nil {
 		f.Close()
 		return nil, err
+	}
+	// A crash mid-flush can leave a partial last line; appending straight after
+	// it would merge two rows into one corrupt record. Terminate it first.
+	if info.Size() > 0 {
+		buf := make([]byte, 1)
+		if _, rerr := f.ReadAt(buf, info.Size()-1); rerr == nil && buf[0] != '\n' {
+			if _, werr := f.Write([]byte("\n")); werr == nil {
+				info, err = f.Stat()
+				if err != nil {
+					f.Close()
+					return nil, err
+				}
+			}
+		}
 	}
 	if info.Size() == 0 {
 		if err := w.Write(header); err != nil {

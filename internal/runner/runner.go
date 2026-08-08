@@ -27,6 +27,11 @@ const maxBackoff = 15 * time.Minute
 
 // Runner coordinates generation + execution on a rate-limited loop.
 type Runner struct {
+	// ctl serializes the control transitions (Start, Stop, UpdateConfig, Close)
+	// end-to-end, including waiting for the loop goroutine to drain. mu alone
+	// cannot do that: it must stay droppable while a transition blocks on an
+	// in-flight step, or the loop could never finish that step.
+	ctl     sync.Mutex
 	mu      sync.Mutex
 	cfg     config.Config
 	cfgPath string
@@ -38,7 +43,12 @@ type Runner struct {
 	res     *reslog.Writer
 	running bool
 	stopCh  chan struct{}
+	done    chan struct{} // closed by the loop goroutine when it has fully exited
 	fails   int
+	// lastNet is when the most recent network query was issued. It survives
+	// Stop/Start so toggling the loop cannot squeeze more than one live query
+	// into the safety floor's window. Dry-run steps do not touch it.
+	lastNet time.Time
 }
 
 // New creates a Runner from an initial config. It does not start polling.
@@ -118,6 +128,15 @@ func (r *Runner) UpdateConfig(c config.Config) error {
 	if err := c.Validate(); err != nil {
 		return err
 	}
+	r.ctl.Lock()
+	defer r.ctl.Unlock()
+
+	// Quiesce a running loop before swapping, so the old adapter and results
+	// writer are idle when they are closed — never yanked out from under an
+	// in-flight step. The loop is restarted below; the safety floor's holdoff
+	// keeps the restart from issuing an early query.
+	wasRunning := r.haltLoop()
+
 	r.mu.Lock()
 	oldAdapter := r.adapter
 	r.cfg = c
@@ -131,6 +150,9 @@ func (r *Runner) UpdateConfig(c config.Config) error {
 	closeAdapter(oldAdapter) // releases the browser if the old adapter held one
 	r.applyResultsLog(c)
 	r.log.Info("config updated", "mode", c.Mode, "source", c.Generation.Source, "poll_seconds", c.PollSeconds)
+	if wasRunning {
+		r.spawnLoop()
+	}
 	if path != "" {
 		return config.Save(path, c)
 	}
@@ -138,8 +160,12 @@ func (r *Runner) UpdateConfig(c config.Config) error {
 }
 
 // applyResultsLog opens or closes the CSV results writer to match the config.
+// The whole decide-close-open-assign sequence happens under one lock hold, so
+// two concurrent callers cannot both open a writer and orphan one of them.
 func (r *Runner) applyResultsLog(c config.Config) {
 	r.mu.Lock()
+	defer r.mu.Unlock()
+
 	cur := r.res
 	curPath := ""
 	if cur != nil {
@@ -147,16 +173,13 @@ func (r *Runner) applyResultsLog(c config.Config) {
 	}
 	want := c.Logging.CSVResults
 	wantPath := c.ResultsCSVPath()
-	r.mu.Unlock()
 
 	if !want {
 		if cur != nil {
 			if err := cur.Close(); err != nil {
 				r.log.Warn("closing results CSV failed", "path", curPath, "err", err)
 			}
-			r.mu.Lock()
 			r.res = nil
-			r.mu.Unlock()
 		}
 		return
 	}
@@ -171,20 +194,19 @@ func (r *Runner) applyResultsLog(c config.Config) {
 	w, err := reslog.Open(wantPath, r.log)
 	if err != nil {
 		r.log.Error("could not open results CSV", "path", wantPath, "err", err)
-		r.mu.Lock()
 		r.res = nil
-		r.mu.Unlock()
 		return
 	}
-	r.mu.Lock()
 	r.res = w
-	r.mu.Unlock()
 	r.log.Info("results CSV log", "path", wantPath)
 }
 
 // Start begins polling. It is a no-op if already running or if the current
 // config is invalid.
 func (r *Runner) Start() error {
+	r.ctl.Lock()
+	defer r.ctl.Unlock()
+
 	r.mu.Lock()
 	if r.running {
 		r.mu.Unlock()
@@ -194,41 +216,85 @@ func (r *Runner) Start() error {
 		r.mu.Unlock()
 		return err
 	}
-	r.running = true
 	r.fails = 0
-	stop := make(chan struct{})
-	r.stopCh = stop
 	mode := r.cfg.Mode
 	poll := r.cfg.PollSeconds
 	r.mu.Unlock()
 
 	r.met.SetRunning(true)
 	r.log.Info("polling started", "mode", mode, "poll_seconds", poll)
-	go r.loop(stop)
+	r.spawnLoop()
 	return nil
 }
 
-// Stop halts polling. It is a no-op if not running.
+// Stop halts polling and waits for any in-flight step to finish, so that when
+// Stop returns the runner is genuinely idle — no goroutine still holds the
+// adapter, and an immediate Start cannot overlap with the old loop. It is a
+// no-op if not running.
 func (r *Runner) Stop() {
-	r.mu.Lock()
-	if !r.running {
-		r.mu.Unlock()
+	r.ctl.Lock()
+	defer r.ctl.Unlock()
+	if !r.haltLoop() {
 		return
 	}
-	r.running = false
-	close(r.stopCh)
-	r.stopCh = nil
-	r.mu.Unlock()
 	r.met.SetRunning(false)
 	r.log.Info("polling stopped")
 }
 
-func (r *Runner) loop(stop <-chan struct{}) {
+// spawnLoop marks the runner running and starts the loop goroutine. The caller
+// must hold ctl and have ensured no previous loop is alive.
+func (r *Runner) spawnLoop() {
+	stop := make(chan struct{})
+	done := make(chan struct{})
+	r.mu.Lock()
+	r.running = true
+	r.stopCh = stop
+	r.done = done
+	r.mu.Unlock()
+	go r.loop(stop, done)
+}
+
+// haltLoop signals the loop to stop and blocks until its goroutine has fully
+// exited (the in-flight step's contexts are cancelled, so this is prompt). It
+// reports whether a loop was running. The caller must hold ctl.
+func (r *Runner) haltLoop() bool {
+	r.mu.Lock()
+	if !r.running {
+		r.mu.Unlock()
+		return false
+	}
+	r.running = false
+	close(r.stopCh)
+	r.stopCh = nil
+	done := r.done
+	r.done = nil
+	r.mu.Unlock()
+	if done != nil {
+		<-done
+	}
+	return true
+}
+
+func (r *Runner) loop(stop <-chan struct{}, done chan<- struct{}) {
+	defer close(done)
 	for {
 		select {
 		case <-stop:
 			return
 		default:
+		}
+
+		// Honor the safety floor across Stop/Start: if a network query ran less
+		// than the floor ago (in this loop or a previous one), wait out the
+		// remainder first. Without this, toggling Stop/Start N times a minute
+		// would issue N immediate queries.
+		if hold := r.holdoff(); hold > 0 {
+			r.log.Info("waiting out the rate-limit floor before the next query", "wait", hold.Round(time.Second))
+			select {
+			case <-stop:
+				return
+			case <-time.After(hold):
+			}
 		}
 
 		wait := r.safeStep(stop)
@@ -239,6 +305,22 @@ func (r *Runner) loop(stop <-chan struct{}) {
 		case <-time.After(wait):
 		}
 	}
+}
+
+// holdoff returns how long the loop must wait before the next query to keep at
+// least the safety floor between consecutive network queries. Dry-run mode
+// sends nothing, so it is never held back (and never sets lastNet).
+func (r *Runner) holdoff() time.Duration {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.cfg.Mode == config.ModeDryRun || r.lastNet.IsZero() {
+		return 0
+	}
+	floor := config.MinPollSeconds * time.Second
+	if elapsed := time.Since(r.lastNet); elapsed < floor {
+		return floor - elapsed
+	}
+	return 0
 }
 
 // safeStep runs one step with panic recovery so an unexpected failure in an
@@ -264,12 +346,28 @@ func (r *Runner) step(stop <-chan struct{}) time.Duration {
 	cfg := r.cfg
 	res := r.res
 	alerter := r.alerter
+	if cfg.Mode != config.ModeDryRun {
+		r.lastNet = time.Now()
+	}
 	r.mu.Unlock()
+
+	// Everything in the step descends from stepCtx, which is cancelled when the
+	// loop is told to stop — so Stop (and Close, and a config save) never waits
+	// out a full model-generation or browser-render budget to drain.
+	stepCtx, stepCancel := context.WithCancel(context.Background())
+	defer stepCancel()
+	go func() {
+		select {
+		case <-stop:
+			stepCancel()
+		case <-stepCtx.Done():
+		}
+	}()
 
 	// Generation gets its own bounded context so a slow model server (e.g. a
 	// heavy reasoning model) cannot eat the search's time budget — if generation
 	// exceeds this, it falls back to the built-in CPU generator.
-	genCtx, genCancel := context.WithTimeout(context.Background(), 30*time.Second)
+	genCtx, genCancel := context.WithTimeout(stepCtx, 30*time.Second)
 	q := gen.Next(genCtx)
 	genCancel()
 
@@ -283,7 +381,7 @@ func (r *Runner) step(stop <-chan struct{}) time.Duration {
 			budget = b
 		}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), budget)
+	ctx, cancel := context.WithTimeout(stepCtx, budget)
 	defer cancel()
 	result, err := adapter.Search(ctx, q.Text)
 
@@ -417,7 +515,7 @@ func (r *Runner) nextWait(cfg config.Config, ok bool, retryAfter time.Duration) 
 
 // Close stops polling (if running) and releases resources (results log, browser).
 func (r *Runner) Close() {
-	r.Stop() // ensure the loop goroutine exits before we close its writer
+	r.Stop() // waits for the loop goroutine to exit before we close its writer
 	r.mu.Lock()
 	res := r.res
 	r.res = nil

@@ -63,6 +63,69 @@ func TestConcurrentControl(t *testing.T) {
 	wg.Wait()
 }
 
+// TestFloorSurvivesRestart verifies that toggling Stop/Start cannot squeeze
+// extra queries inside the safety floor's window: a recent network query makes
+// holdoff() demand the remainder of the floor, while dry-run (which sends
+// nothing) is never held back.
+func TestFloorSurvivesRestart(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	cfg := config.Default()
+	cfg.Mode = config.ModePublicWeb
+	cfg.Generation.LLM.Enabled = false
+	cfg.Logging.CSVResults = false
+	cfg.Logging.AppLog = false
+	r := New(cfg, "", metrics.New(10), logger)
+	defer r.Close()
+
+	// Fresh runner: nothing has been sent, so no holdoff.
+	if h := r.holdoff(); h != 0 {
+		t.Fatalf("holdoff before any query = %v, want 0", h)
+	}
+
+	// Simulate a network query having just run (as step records it).
+	r.mu.Lock()
+	r.lastNet = time.Now()
+	r.mu.Unlock()
+	min := time.Duration(config.MinPollSeconds) * time.Second
+	if h := r.holdoff(); h <= min-5*time.Second || h > min {
+		t.Fatalf("holdoff right after a network query = %v, want ~%v", h, min)
+	}
+
+	// Dry-run sends nothing over the network, so it is never held back.
+	r.mu.Lock()
+	r.cfg.Mode = config.ModeDryRun
+	r.mu.Unlock()
+	if h := r.holdoff(); h != 0 {
+		t.Fatalf("holdoff in dry-run = %v, want 0", h)
+	}
+}
+
+// TestStopWaitsForLoopExit verifies Stop blocks until the loop goroutine has
+// fully drained, so an immediate restart can never overlap two loops.
+func TestStopWaitsForLoopExit(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	cfg := config.Default()
+	cfg.Mode = config.ModeDryRun
+	cfg.Generation.LLM.Enabled = false
+	cfg.Logging.CSVResults = false
+	cfg.Logging.AppLog = false
+	r := New(cfg, "", metrics.New(10), logger)
+	defer r.Close()
+
+	for i := 0; i < 25; i++ {
+		if err := r.Start(); err != nil {
+			t.Fatalf("Start: %v", err)
+		}
+		r.Stop()
+		r.mu.Lock()
+		if r.done != nil || r.stopCh != nil || r.running {
+			r.mu.Unlock()
+			t.Fatalf("iteration %d: runner not fully idle after Stop", i)
+		}
+		r.mu.Unlock()
+	}
+}
+
 // TestSafetyFloorNotBypassable verifies the 60s minimum poll interval survives
 // attempts to set it lower via config, and that nextWait never returns less than
 // the floor even on the happy path with zero jitter.

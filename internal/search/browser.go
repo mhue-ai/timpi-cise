@@ -35,7 +35,8 @@ type browserAdapter struct {
 	brCtx      context.Context
 	cancelB    context.CancelFunc
 	started    bool
-	failStreak int // consecutive Search failures; triggers a browser relaunch
+	closed     bool // Close was called; ensure() must never relaunch
+	failStreak int  // consecutive Search failures; triggers a browser relaunch
 }
 
 // teardownLocked cancels the browser and marks it stopped so the next ensure()
@@ -61,6 +62,11 @@ func (a *browserAdapter) Name() string { return "browser" }
 func (a *browserAdapter) ensure() error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if a.closed {
+		// A Search that was in flight when this adapter was retired (config
+		// change, shutdown) must not relaunch a browser nothing will ever close.
+		return fmt.Errorf("browser adapter is closed")
+	}
 	if a.started {
 		return nil
 	}
@@ -253,10 +259,11 @@ func (a *browserAdapter) searchOnce(ctx context.Context, query string) (Result, 
 	return res, nil
 }
 
-// Close shuts down the browser.
+// Close shuts down the browser and permanently retires the adapter.
 func (a *browserAdapter) Close() error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	a.closed = true
 	if !a.started {
 		return nil
 	}
