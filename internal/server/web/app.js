@@ -304,7 +304,7 @@ async function loadConfig() {
   $("llmProvider").value = c.generation.llm.provider || "ollama";
   $("llmBaseURL").value = c.generation.llm.base_url || "";
   $("llmModel").value = c.generation.llm.model || "";
-  $("llmKeyState").textContent = c.llm_key_set ? "(saved — blank keeps it)" : "";
+  $("llmKeyState").textContent = c.llm_key_set ? "(saved — blank keeps it; changing the base URL clears it)" : "";
   const kinds = c.generation.llm.kinds || {};
   $("llmTerms").checked = !!kinds.terms;
   $("llmPhrases").checked = !!kinds.phrases;
@@ -328,7 +328,7 @@ async function loadConfig() {
   $("apiMethod").value = c.api.method || "GET";
   $("apiParam").value = c.api.query_param || "";
   $("apiItems").value = c.api.items_path || "";
-  $("keyState").textContent = c.api_key_set ? "(a key is saved — leave blank to keep it)" : "(no key saved)";
+  $("keyState").textContent = c.api_key_set ? "(a key is saved — leave blank to keep it; changing the endpoint clears it)" : "(no key saved)";
 
   $("appLog").checked = c.logging.app_log;
   $("csvResults").checked = c.logging.csv_results;

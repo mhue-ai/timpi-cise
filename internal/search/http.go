@@ -73,7 +73,7 @@ func (a *httpAdapter) Search(ctx context.Context, query string) (Result, error) 
 	latency := time.Since(start).Milliseconds()
 
 	// Cap the amount we read so a huge response cannot exhaust memory.
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	raw, readErr := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 
 	res := Result{
 		Query:     query,
@@ -86,6 +86,11 @@ func (a *httpAdapter) Search(ctx context.Context, query string) (Result, error) 
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return res, fmt.Errorf("%s: status %d", a.name, resp.StatusCode)
+	}
+	// A body that died mid-read is a failed query, not a clean zero-result — a
+	// truncated 200 would otherwise inflate the zero-result rate.
+	if readErr != nil {
+		return res, fmt.Errorf("%s: reading response body: %w", a.name, readErr)
 	}
 
 	items, count := a.parseItems(raw)

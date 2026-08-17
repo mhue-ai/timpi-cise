@@ -3,6 +3,7 @@ package search
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -35,7 +36,8 @@ type browserAdapter struct {
 	brCtx      context.Context
 	cancelB    context.CancelFunc
 	started    bool
-	failStreak int // consecutive Search failures; triggers a browser relaunch
+	closed     bool // Close was called; ensure() must never relaunch
+	failStreak int  // consecutive Search failures; triggers a browser relaunch
 }
 
 // teardownLocked cancels the browser and marks it stopped so the next ensure()
@@ -57,10 +59,19 @@ func newBrowserAdapter(cfg config.Browser, userAgent string) *browserAdapter {
 
 func (a *browserAdapter) Name() string { return "browser" }
 
-// ensure lazily launches the browser on first use.
-func (a *browserAdapter) ensure() error {
+// ensure lazily launches the browser on first use. It honors ctx during the
+// launch wait: Stop, Close, and config saves cancel the step's context, and a
+// launch that ignored that would block the caller's drain for up to 45s on a
+// slow or broken Chrome install — the dashboard's Stop button hanging on a
+// browser that is still starting.
+func (a *browserAdapter) ensure(ctx context.Context) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if a.closed {
+		// A Search that was in flight when this adapter was retired (config
+		// change, shutdown) must not relaunch a browser nothing will ever close.
+		return fmt.Errorf("browser adapter is closed")
+	}
 	if a.started {
 		return nil
 	}
@@ -101,6 +112,11 @@ func (a *browserAdapter) ensure() error {
 			a.started = false
 			return fmt.Errorf("could not start browser (is Chrome/Edge/Chromium installed?): %w", err)
 		}
+	case <-ctx.Done():
+		a.cancelB()
+		a.cancelA()
+		a.started = false
+		return fmt.Errorf("browser launch abandoned: %w", ctx.Err())
 	case <-time.After(45 * time.Second):
 		a.cancelB()
 		a.cancelA()
@@ -118,12 +134,17 @@ func (a *browserAdapter) ensure() error {
 func (a *browserAdapter) Search(ctx context.Context, query string) (Result, error) {
 	res, err := a.searchOnce(ctx, query)
 	a.mu.Lock()
-	if err != nil {
+	switch {
+	case errors.Is(err, context.Canceled):
+		// The caller cancelled (Stop, Close, a config save) — that says
+		// nothing about the browser's health, and counting it would let two
+		// user actions in a row tear down and relaunch a working browser.
+	case err != nil:
 		a.failStreak++
 		if a.failStreak >= 2 && a.started {
 			a.teardownLocked() // next Search re-launches a clean browser
 		}
-	} else {
+	default:
 		a.failStreak = 0
 	}
 	a.mu.Unlock()
@@ -131,7 +152,7 @@ func (a *browserAdapter) Search(ctx context.Context, query string) (Result, erro
 }
 
 func (a *browserAdapter) searchOnce(ctx context.Context, query string) (Result, error) {
-	if err := a.ensure(); err != nil {
+	if err := a.ensure(ctx); err != nil {
 		return Result{Query: query}, err
 	}
 
@@ -253,10 +274,11 @@ func (a *browserAdapter) searchOnce(ctx context.Context, query string) (Result, 
 	return res, nil
 }
 
-// Close shuts down the browser.
+// Close shuts down the browser and permanently retires the adapter.
 func (a *browserAdapter) Close() error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	a.closed = true
 	if !a.started {
 		return nil
 	}

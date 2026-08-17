@@ -99,7 +99,7 @@ Yes — it's deliberately built to be a gentle, good-neighbor tool, not a way to
 - **Optional local AI** — if you run Ollama or LM Studio, it can generate the search questions with your own model (falls back to the built-in generator if not).
 - **Health metrics** — success rate, zero-result rate, response-time percentiles, and hour-long trend charts.
 - **Checks & alerts** — set expectations (e.g. "a search should return at least 3 results in under 2 seconds") and get a notification (Slack/Discord/webhook) if things go wrong.
-- **Keeps history** — stats survive restarts, and every search is saved to a spreadsheet-friendly CSV file you can download.
+- **Keeps history** — every search is saved to a spreadsheet-friendly CSV file you can download. (The dashboard's counters start fresh each run.)
 - **Runs everywhere** — Windows, Mac, Linux, and Raspberry Pi, all from a single small file.
 
 ---

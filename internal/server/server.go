@@ -223,13 +223,24 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON: " + err.Error()})
 			return
 		}
-		// Preserve existing secrets when the UI submits empty ones.
+		// Preserve existing secrets when the UI submits empty ones — but only
+		// for the destination each secret was saved for. Backfilling a stored
+		// key onto a caller-supplied URL would let any client that can reach
+		// this port exfiltrate it: point the URL at yourself, save with a
+		// blank key, and the next request delivers the secret. Same rule
+		// handleLLMModels enforces on the model-probe path. Moving to a new
+		// server therefore requires re-entering the key — the fail-safe
+		// direction.
 		cur := s.run.Config()
-		if incoming.API.Key == "" {
+		if incoming.API.Key == "" && incoming.API.Endpoint == cur.API.Endpoint {
 			incoming.API.Key = cur.API.Key
+		} else if incoming.API.Key == "" && cur.API.Key != "" {
+			s.log.Info("stored search API key cleared: endpoint changed without a new key")
 		}
-		if incoming.Generation.LLM.APIKey == "" {
+		if incoming.Generation.LLM.APIKey == "" && incoming.Generation.LLM.BaseURL == cur.Generation.LLM.BaseURL {
 			incoming.Generation.LLM.APIKey = cur.Generation.LLM.APIKey
+		} else if incoming.Generation.LLM.APIKey == "" && cur.Generation.LLM.APIKey != "" {
+			s.log.Info("stored LLM API key cleared: base URL changed without a new key")
 		}
 		// The CSV path is managed via the upload endpoint; keep the current one
 		// if the UI didn't send a new one.
@@ -373,7 +384,10 @@ func (s *Server) handleLLMModels(w http.ResponseWriter, r *http.Request) {
 	if body.BaseURL == "" {
 		body.BaseURL = cur.BaseURL
 	}
-	if body.APIKey == "" {
+	// The saved key is only ever sent to the server it was saved for. Filling it
+	// in for a caller-supplied base URL would let any client that can reach this
+	// port exfiltrate the stored key by pointing base_url at itself.
+	if body.APIKey == "" && body.BaseURL == cur.BaseURL {
 		body.APIKey = cur.APIKey
 	}
 
