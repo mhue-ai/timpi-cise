@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"context"
 	"io"
 	"log/slog"
 	"sync"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/mhue-ai/timpi-cise/internal/config"
 	"github.com/mhue-ai/timpi-cise/internal/metrics"
+	"github.com/mhue-ai/timpi-cise/internal/search"
 )
 
 // TestConcurrentControl hammers the runner's control surface from many
@@ -153,5 +155,60 @@ func TestSafetyFloorNotBypassable(t *testing.T) {
 	// A malicious short Retry-After must not shorten the wait below the floor.
 	if w := r.nextWait(r.Config(), false, 1*time.Second); w < min {
 		t.Fatalf("nextWait with tiny Retry-After %v is below floor %v", w, min)
+	}
+}
+
+// blockingAdapter parks every Search until its context is cancelled, standing
+// in for a query that is in flight when the user presses Stop.
+type blockingAdapter struct{ entered chan struct{} }
+
+func (a *blockingAdapter) Search(ctx context.Context, q string) (search.Result, error) {
+	select {
+	case a.entered <- struct{}{}:
+	default:
+	}
+	<-ctx.Done()
+	return search.Result{Query: q}, ctx.Err()
+}
+func (a *blockingAdapter) Name() string { return "blocking" }
+
+// A step cancelled by Stop is a user action, not a failed query: nothing may
+// reach the metrics (where it would pollute failure stats and could fire a
+// "things went wrong" alert for pressing a button).
+func TestStopMidSearchRecordsNothing(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	met := metrics.New(10)
+	cfg := config.Default()
+	cfg.Mode = config.ModePublicWeb // non-dry-run so the step takes the real path
+	cfg.Generation.LLM.Enabled = false
+	cfg.Logging.CSVResults = false
+	cfg.Logging.AppLog = false
+	r := New(cfg, "", met, logger)
+	defer r.Close()
+
+	ad := &blockingAdapter{entered: make(chan struct{}, 1)}
+	r.mu.Lock()
+	r.adapter = ad
+	r.mu.Unlock()
+
+	if err := r.Start(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-ad.entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("search was never entered")
+	}
+	done := make(chan struct{})
+	go func() { r.Stop(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Stop did not return while a search was blocked on its context")
+	}
+
+	if got := met.Snapshot(); got.Sent != 0 {
+		t.Fatalf("a stop-cancelled step must record nothing, got %d sent (%d failed)",
+			got.Sent, got.Failed)
 	}
 }

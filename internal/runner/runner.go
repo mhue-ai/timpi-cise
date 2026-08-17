@@ -346,9 +346,6 @@ func (r *Runner) step(stop <-chan struct{}) time.Duration {
 	cfg := r.cfg
 	res := r.res
 	alerter := r.alerter
-	if cfg.Mode != config.ModeDryRun {
-		r.lastNet = time.Now()
-	}
 	r.mu.Unlock()
 
 	// Everything in the step descends from stepCtx, which is cancelled when the
@@ -383,7 +380,24 @@ func (r *Runner) step(stop <-chan struct{}) time.Duration {
 	}
 	ctx, cancel := context.WithTimeout(stepCtx, budget)
 	defer cancel()
+	// Stamp the floor timestamp immediately before the query goes out, not at
+	// step start: generation can eat its full 30s budget first, and a floor
+	// measured from before it would let the next query follow this one by
+	// floor-minus-30s — undercutting the guarantee the field's comment makes.
+	if cfg.Mode != config.ModeDryRun {
+		r.mu.Lock()
+		r.lastNet = time.Now()
+		r.mu.Unlock()
+	}
 	result, err := adapter.Search(ctx, q.Text)
+
+	// A step cancelled by Stop, Close, or a config save is a user action, not
+	// a failed query: recording it would pollute the failure stats, write a
+	// phantom failed row to the CSV, and could fire a "things went wrong"
+	// webhook for pressing a button. Drain quietly; the loop is exiting.
+	if err != nil && stepCtx.Err() != nil {
+		return r.nextWait(cfg, true, 0)
+	}
 
 	summary := metrics.ResultSummary{
 		Time:      time.Now(),
