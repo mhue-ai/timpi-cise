@@ -74,6 +74,31 @@ func ListModels(ctx context.Context, provider, baseURL, apiKey string) ([]string
 	}
 }
 
+// TestPrompt runs one real generation through the configured model server and
+// returns the sanitized query it produced. It backs the dashboard's "Test the
+// model" button: unlike ListModels this exercises the full completion path —
+// prompt, model inference, and answer sanitizing — so it proves queries will
+// actually come from the model.
+func TestPrompt(ctx context.Context, cfg config.LLM) (string, error) {
+	var c llmClient
+	switch cfg.Provider {
+	case config.LLMOpenAI:
+		c = newOpenAIClient(cfg.BaseURL, cfg.Model, cfg.APIKey)
+	default:
+		c = newOllamaClient(cfg.BaseURL, cfg.Model)
+	}
+	prompt, maxTok := promptFor(config.GenQuestions, topics[rand.IntN(len(topics))])
+	out, err := c.complete(ctx, prompt, maxTok)
+	if err != nil {
+		return "", err
+	}
+	q := sanitizeOneLine(out)
+	if q == "" {
+		return "", fmt.Errorf("model replied but the answer sanitized to empty (raw: %s)", snippet(out, 160))
+	}
+	return q, nil
+}
+
 // New builds a Generator. If the CSV source is selected it is loaded eagerly so
 // any error is visible immediately (and logged); the optional model client is
 // created only when generation is enabled.

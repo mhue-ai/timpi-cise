@@ -159,8 +159,10 @@
             </label>
             <div class="modelrow">
               <button type="button" id="fetchModels" class="btn btn-save">↻ Fetch installed models</button>
+              <button type="button" id="testLLM" class="btn btn-save">▶ Test the model</button>
               <span id="modelStatus" class="hint"></span>
             </div>
+            <div id="llmTestResult" class="testresult hidden" role="status"></div>
             <label>API key <span id="llmKeyState" class="hint"></span>
               <input id="llmKey" type="password" placeholder="optional — most local servers ignore it" />
             </label>
