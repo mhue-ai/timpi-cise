@@ -354,6 +354,7 @@ async function loadConfig() {
 
   $("source").value = c.generation.source || "builtin";
   $("genMode").value = c.generation.mode;
+  $("genWild").checked = !!c.generation.wild;
   $("shuffle").checked = !!c.generation.shuffle;
 
   $("llmEnabled").checked = c.generation.llm.enabled;
@@ -440,6 +441,7 @@ $("cfgForm").addEventListener("submit", async (e) => {
     user_agent: c.user_agent,
     generation: {
       mode: $("genMode").value,
+      wild: $("genWild").checked,
       source: $("source").value,
       csv_path: c.generation.csv_path, // managed by upload
       shuffle: $("shuffle").checked,

@@ -144,6 +144,12 @@ type Generation struct {
 	// when Source is SourceBuiltin.
 	Mode string `json:"mode"`
 
+	// Wild switches generation to "wild mode": exceptionally esoteric search
+	// terms and long, elaborate multi-clause questions, to exercise the search
+	// interface far outside everyday query shapes. Applies to both the built-in
+	// generator and model-backed generation; ignored when Source is a CSV list.
+	Wild bool `json:"wild"`
+
 	// Source is SourceBuiltin (algorithmic) or SourceCSV (user file).
 	Source string `json:"source"`
 
