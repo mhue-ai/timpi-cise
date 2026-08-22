@@ -264,6 +264,54 @@ async function fetchModels() {
 }
 $("fetchModels").addEventListener("click", fetchModels);
 
+// testLLM runs one real generation through the model server (full prompt →
+// inference → sanitize path) and shows the result — or a diagnostic block with
+// the exact error, what was called, and a hint — right under the buttons.
+let testLLMBusy = false;
+async function testLLM() {
+  if (testLLMBusy) return;
+  testLLMBusy = true;
+  const btn = $("testLLM"), box = $("llmTestResult");
+  btn.disabled = true;
+  box.classList.remove("hidden");
+  box.className = "testresult pending";
+  box.textContent = "Asking the model for one test query… (a first call can take a while if the model is still loading)";
+  const payload = {
+    provider: $("llmProvider").value,
+    base_url: $("llmBaseURL").value.trim(),
+    model: $("llmModel").value.trim(),
+    api_key: $("llmKey").value, // blank → server uses the saved key
+  };
+  try {
+    const d = await (await fetch("/api/llm/test", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    })).json();
+    if (d.ok) {
+      box.className = "testresult ok";
+      box.innerHTML =
+        `<strong>✓ The model works.</strong> It generated: <em>“${esc(d.query)}”</em>` +
+        `<div class="testmeta">${esc(d.model || "(default model)")} · ${d.duration_ms} ms · ${esc(d.base_url)}</div>`;
+    } else {
+      box.className = "testresult bad";
+      box.innerHTML =
+        `<strong>✗ The model test failed.</strong>` +
+        `<div class="testmeta">Called: ${esc(d.provider)} at ${esc(d.base_url)} · model: ${esc(d.model || "(none set)")} · after ${d.duration_ms} ms</div>` +
+        `<div class="testerr">${esc(d.error)}</div>` +
+        (d.hint ? `<div class="testhint">→ ${esc(d.hint)}</div>` : "") +
+        `<div class="testmeta">The same detail is in the app log (msg="model test failed").</div>`;
+    }
+  } catch (e) {
+    box.className = "testresult bad";
+    box.innerHTML = `<strong>✗ Could not reach the timpi-cise server.</strong><div class="testerr">${esc(String(e))}</div>`;
+  } finally {
+    btn.disabled = false;
+    testLLMBusy = false;
+  }
+}
+$("testLLM").addEventListener("click", testLLM);
+
 // Selecting from the visible dropdown fills the model field.
 $("llmModelSelect").addEventListener("change", () => {
   const v = $("llmModelSelect").value;

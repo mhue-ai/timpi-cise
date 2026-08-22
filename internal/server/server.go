@@ -59,6 +59,7 @@ func New(run *runner.Runner, met *metrics.Metrics, log *slog.Logger, version str
 	mux.HandleFunc("/api/config", s.handleConfig)
 	mux.HandleFunc("/api/terms", s.handleTerms)
 	mux.HandleFunc("/api/llm/models", s.handleLLMModels)
+	mux.HandleFunc("/api/llm/test", s.handleLLMTest)
 	mux.HandleFunc("/api/results.csv", s.handleResultsCSV)
 	mux.HandleFunc("/healthz", s.handleHealthz)
 	mux.HandleFunc("/metrics", s.handleMetrics)
@@ -386,6 +387,101 @@ func (s *Server) handleLLMModels(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"models": models, "error": ""})
+}
+
+// handleLLMTest runs one real generation through the model server — the full
+// prompt → inference → sanitize path, unlike the models lookup — so the user
+// can prove the LLM connection works before queries depend on it. It always
+// returns HTTP 200; failures carry the error, what was called, and a targeted
+// hint so the problem is diagnosable straight from the dashboard.
+func (s *Server) handleLLMTest(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "POST only"})
+		return
+	}
+	var body struct {
+		Provider string `json:"provider"`
+		BaseURL  string `json:"base_url"`
+		Model    string `json:"model"`
+		APIKey   string `json:"api_key"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON: " + err.Error()})
+		return
+	}
+	// Fall back to saved values when the UI submits blanks (e.g. a redacted key).
+	cur := s.run.Config().Generation.LLM
+	if body.Provider == "" {
+		body.Provider = cur.Provider
+	}
+	if body.BaseURL == "" {
+		body.BaseURL = cur.BaseURL
+	}
+	if body.Model == "" {
+		body.Model = cur.Model
+	}
+	if body.APIKey == "" {
+		body.APIKey = cur.APIKey
+	}
+	llmCfg := config.LLM{Provider: body.Provider, BaseURL: body.BaseURL, Model: body.Model, APIKey: body.APIKey}
+
+	timeout := time.Duration(cur.TimeoutSeconds) * time.Second
+	if timeout <= 0 {
+		timeout = 60 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), timeout)
+	defer cancel()
+
+	start := time.Now()
+	query, err := generate.TestPrompt(ctx, llmCfg)
+	elapsed := time.Since(start).Milliseconds()
+	if err != nil {
+		s.log.Warn("model test failed", "provider", body.Provider, "base_url", body.BaseURL,
+			"model", body.Model, "duration_ms", elapsed, "err", err)
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":          false,
+			"error":       err.Error(),
+			"hint":        llmTestHint(err, body.Provider, elapsed, timeout),
+			"provider":    body.Provider,
+			"base_url":    body.BaseURL,
+			"model":       body.Model,
+			"duration_ms": elapsed,
+		})
+		return
+	}
+	s.log.Info("model test succeeded", "provider", body.Provider, "model", body.Model,
+		"duration_ms", elapsed, "query", query)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":          true,
+		"query":       query,
+		"provider":    body.Provider,
+		"base_url":    body.BaseURL,
+		"model":       body.Model,
+		"duration_ms": elapsed,
+	})
+}
+
+// llmTestHint maps common model-test failures to a next step the user can act
+// on directly.
+func llmTestHint(err error, provider string, elapsedMS int64, timeout time.Duration) string {
+	msg := err.Error()
+	switch {
+	case strings.Contains(msg, "connection refused") || strings.Contains(msg, "no such host"):
+		if provider == config.LLMOpenAI {
+			return "No server is answering at that address. Start LM Studio (or your server), enable its local server, and check the base URL — LM Studio needs the .../v1 suffix."
+		}
+		return "No server is answering at that address. Is Ollama running? (ollama serve, default http://localhost:11434)"
+	case strings.Contains(msg, "context deadline exceeded") || elapsedMS >= timeout.Milliseconds():
+		return fmt.Sprintf("The model did not answer within %s. First calls can be slow while the model loads — try again, or raise generation.llm.timeout_seconds in the config file.", timeout)
+	case strings.Contains(msg, "status 404") || strings.Contains(msg, "model not found") || strings.Contains(msg, "no model"):
+		return "The server is up but rejected the model name. Fetch installed models and pick one from the list."
+	case strings.Contains(msg, "status 401") || strings.Contains(msg, "status 403"):
+		return "The server requires a valid API key — set it in the API key field."
+	case strings.Contains(msg, "sanitized to empty"):
+		return "The model answered with no usable text — usually a reasoning model that spent its whole token budget thinking. Try a smaller/instruct model, or test again."
+	default:
+		return "Check the app log for the full request detail (the error above includes the server's reply)."
+	}
 }
 
 // handleResultsCSV streams the current CSV results log for download.

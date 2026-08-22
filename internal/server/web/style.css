@@ -209,6 +209,15 @@ td.q { max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space:
 .badge.questions { background: #103028; color: #7ee2b8; }
 .badge.gen-llm { background: #3a2a10; color: #ffcf7e; }
 .badge.gen-csv { background: #2e2e33; color: #c9c9d1; }
+
+/* Result panel for the "Test the model" button. */
+.testresult { margin-top: 8px; padding: 10px 12px; border-radius: 8px; font-size: 13px; line-height: 1.5; }
+.testresult.pending { background: #24242c; color: #b9b9c5; }
+.testresult.ok { background: #103028; color: #7ee2b8; }
+.testresult.bad { background: #331b1e; color: #ff9aa4; }
+.testresult .testmeta { color: #8e8e9c; font-size: 12px; margin-top: 4px; }
+.testresult .testerr { font-family: ui-monospace, monospace; font-size: 12px; margin-top: 6px; word-break: break-word; }
+.testresult .testhint { margin-top: 6px; color: #ffcf7e; }
 .st-ok { color: var(--ok); }
 .st-bad { color: var(--bad); }
 tr.empty td { color: var(--muted); text-align: center; padding: 24px; }
