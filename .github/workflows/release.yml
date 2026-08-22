@@ -43,3 +43,25 @@ jobs:
           tag_name: ${{ env.RELEASE_TAG }}
           files: dist/*
           generate_release_notes: true
+          # Prepended above the auto-generated notes. There is exactly ONE
+          # binary per platform/CPU — this table says which one to pick, since
+          # e.g. two "windows" files otherwise look like duplicates.
+          body: |
+            ## Which file do I download?
+
+            **One file per computer type — pick yours:**
+
+            | Your computer | Download this file |
+            |---|---|
+            | **Windows** (normal PC — Intel/AMD) | `timpicise-windows-amd64.exe` |
+            | **Windows on ARM** (e.g. Surface Pro X, Snapdragon laptops) | `timpicise-windows-arm64.exe` |
+            | **Mac** (Apple Silicon — M1/M2/M3/M4) | `timpicise-darwin-arm64` |
+            | **Mac** (older Intel models) | `timpicise-darwin-amd64` |
+            | **Linux** (normal PC/server — Intel/AMD) | `timpicise-linux-amd64` |
+            | **Raspberry Pi** (64-bit OS — Pi 3/4/5) | `timpicise-linux-arm64` |
+            | **Raspberry Pi** (32-bit OS) | `timpicise-linux-armv7` |
+            | **Raspberry Pi Zero / Pi 1** | `timpicise-linux-armv6` |
+
+            *(The "Source code" archives are added automatically by GitHub — most users can ignore them.)*
+
+            On Mac/Linux/Pi: `chmod +x` the file, then run it. On Windows, if SmartScreen warns, choose *More info → Run anyway* (the binary isn't code-signed).
