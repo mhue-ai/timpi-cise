@@ -173,7 +173,6 @@ function renderResults(rows) {
   }).join("");
 }
 
-// assertBadge returns a small PASS/FAIL chip if the row was asserted.
 // genBadge marks queries produced by the local model (AI) vs the built-in
 // generator, so it is visible at a glance whether the LLM connection is used.
 function genBadge(r) {
@@ -182,6 +181,7 @@ function genBadge(r) {
   return ""; // cpu is the baseline — only call out the special sources
 }
 
+// assertBadge returns a small PASS/FAIL chip if the row was asserted.
 function assertBadge(r) {
   if (r.assert_pass === undefined || r.assert_pass === null) return "";
   return r.assert_pass

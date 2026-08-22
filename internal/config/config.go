@@ -363,9 +363,9 @@ func Default() Config {
 			Mode:   GenMixed,
 			Source: SourceBuiltin,
 			LLM: LLM{
-				Enabled:  true,      // AI on by default; falls back to CPU if unavailable
-				Provider: LLMOpenAI, // LM Studio / any OpenAI-compatible server
-				BaseURL:  "http://localhost:1234/v1",
+				Enabled:        true,      // AI on by default; falls back to CPU if unavailable
+				Provider:       LLMOpenAI, // LM Studio / any OpenAI-compatible server
+				BaseURL:        "http://localhost:1234/v1",
 				Model:          "", // pick via "Fetch installed models"
 				Kinds:          LLMKinds{Questions: true},
 				TimeoutSeconds: 60, // generous: first call may JIT-load the model

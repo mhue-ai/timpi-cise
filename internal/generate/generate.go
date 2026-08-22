@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/mhue-ai/timpi-cise/internal/config"
 )
@@ -254,7 +255,9 @@ func (g *Generator) fromModel(ctx context.Context, kind, topic string) string {
 	}
 	maxLen := 200
 	if g.cfg.Wild {
-		maxLen = 400 // wild questions are deliberately long — don't truncate them
+		// Wild questions are deliberately long (25-60 words); with non-ASCII a
+		// 60-word answer can pass 400 bytes, so leave generous headroom.
+		maxLen = 600
 	}
 	res := sanitizeOneLine(out, maxLen)
 	if res == "" {
@@ -274,17 +277,30 @@ func (g *Generator) fromModel(ctx context.Context, kind, topic string) string {
 	return res
 }
 
-// snippet returns s trimmed to at most n runes for log output, with newlines
-// flattened so the log line stays single-line.
+// snippet returns s trimmed to roughly n bytes for log output — cut at a rune
+// boundary so the result stays valid UTF-8 — with whitespace flattened so the
+// log line stays single-line.
 func snippet(s string, n int) string {
 	s = strings.Join(strings.Fields(s), " ")
-	if len(s) > n {
-		return s[:n] + "…"
-	}
 	if s == "" {
 		return "(empty)"
 	}
+	if len(s) > n {
+		return truncRunes(s, n) + "…"
+	}
 	return s
+}
+
+// truncRunes cuts s to at most maxBytes bytes without splitting a UTF-8 rune.
+func truncRunes(s string, maxBytes int) string {
+	if len(s) <= maxBytes {
+		return s
+	}
+	cut := maxBytes
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut]
 }
 
 // Token budgets are generous so that *reasoning* models (qwen3, deepseek-r1,
@@ -435,8 +451,6 @@ func sanitizeOneLine(s string, maxLen int) string {
 	s = strings.Trim(s, "\"'` ")
 	// Strip a leading list marker like "1." or "- ".
 	s = strings.TrimLeft(s, "-*0123456789. ")
-	if len(s) > maxLen {
-		s = s[:maxLen]
-	}
+	s = truncRunes(s, maxLen) // rune-safe: never split a multi-byte character
 	return strings.TrimSpace(s)
 }

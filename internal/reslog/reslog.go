@@ -41,7 +41,7 @@ var ErrClosed = errors.New("reslog: writer is closed")
 const maxBytes = 10 << 20 // 10 MiB
 
 var header = []string{
-	"time", "mode", "kind", "query", "status", "count", "latency_ms", "ok", "assert", "assert_detail", "note", "error", "top_title",
+	"time", "mode", "kind", "gen", "query", "status", "count", "latency_ms", "ok", "assert", "assert_detail", "note", "error", "top_title",
 }
 
 // Writer appends result rows to a CSV file.
@@ -187,7 +187,7 @@ func (w *Writer) Write(r metrics.ResultSummary) error {
 	}
 	rec := []string{
 		r.Time.Format("2006-01-02T15:04:05Z07:00"),
-		r.Mode, r.Kind, r.Query,
+		r.Mode, r.Kind, r.Gen, r.Query,
 		strconv.Itoa(r.Status), strconv.Itoa(r.Count), strconv.FormatInt(r.LatencyMS, 10),
 		strconv.FormatBool(r.OK), assert, r.AssertMsg, r.Note, r.Err, top,
 	}

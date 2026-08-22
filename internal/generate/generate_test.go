@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/mhue-ai/timpi-cise/internal/config"
 )
@@ -114,6 +115,19 @@ func TestWildGeneration(t *testing.T) {
 	}
 }
 
+func TestTruncRunesKeepsValidUTF8(t *testing.T) {
+	// 100 three-byte runes = 300 bytes; a 200-byte cap lands mid-rune and must
+	// back up to a rune boundary instead of emitting invalid UTF-8.
+	in := strings.Repeat("€", 100)
+	out := sanitizeOneLine(in, 200)
+	if !utf8.ValidString(out) {
+		t.Fatalf("sanitizeOneLine produced invalid UTF-8: %q", out)
+	}
+	if len(out) == 0 || len(out) > 200 {
+		t.Fatalf("unexpected truncation length %d", len(out))
+	}
+}
+
 func TestSanitizeOneLine(t *testing.T) {
 	cases := map[string]string{
 		"  hello world  ":       "hello world",
@@ -124,7 +138,7 @@ func TestSanitizeOneLine(t *testing.T) {
 		// off by the token budget) and leading blank lines must not make a real
 		// answer sanitize to "" (which silently falls back to the CPU generator).
 		"<think>\nhmm, the user wants a question.\n</think>\n\nhow do solar panels work": "how do solar panels work",
-		"\n\nbest hiking trails": "best hiking trails",
+		"\n\nbest hiking trails":                          "best hiking trails",
 		"<think>\nstill thinking when the budget ran out": "",
 	}
 	for in, want := range cases {
