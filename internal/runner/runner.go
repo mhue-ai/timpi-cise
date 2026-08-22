@@ -270,9 +270,18 @@ func (r *Runner) step(stop <-chan struct{}) time.Duration {
 	// heavy reasoning model) cannot eat the search's time budget — if generation
 	// exceeds this, it falls back to the built-in CPU generator. The bound is
 	// configurable (generation.llm.timeout_seconds) because first calls to a
-	// JIT-loading server or a slow reasoning model can legitimately take long.
+	// JIT-loading server or a slow reasoning model can legitimately take long —
+	// and since that can now be minutes, Stop must also cancel an in-flight
+	// model call instead of leaving the loop blocked until the timeout.
 	genCtx, genCancel := context.WithTimeout(context.Background(),
 		time.Duration(cfg.Generation.LLM.TimeoutSeconds)*time.Second)
+	go func() {
+		select {
+		case <-stop:
+			genCancel()
+		case <-genCtx.Done():
+		}
+	}()
 	q := gen.Next(genCtx)
 	genCancel()
 

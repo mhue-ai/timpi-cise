@@ -15,11 +15,7 @@ import (
 // bare status code.
 func bodySnippet(r io.Reader) string {
 	b, _ := io.ReadAll(io.LimitReader(r, 300))
-	s := strings.Join(strings.Fields(string(b)), " ")
-	if s == "" {
-		return "(empty body)"
-	}
-	return s
+	return snippet(string(b), 300)
 }
 
 // openaiClient talks to any OpenAI-compatible chat-completions endpoint. This

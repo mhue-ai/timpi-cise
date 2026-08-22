@@ -21,9 +21,9 @@ type ResultSummary struct {
 	Query      string        `json:"query"`
 	Kind       string        `json:"kind"`          // terms | phrases | questions
 	Gen        string        `json:"gen,omitempty"` // llm | cpu | csv — which generator produced the query
-	Mode       string        `json:"mode"`   // dry-run | public-web | official-api
-	Status     int           `json:"status"` // HTTP status, or 0 for dry-run
-	Count      int           `json:"count"`  // number of results parsed
+	Mode       string        `json:"mode"`          // dry-run | public-web | official-api
+	Status     int           `json:"status"`        // HTTP status, or 0 for dry-run
+	Count      int           `json:"count"`         // number of results parsed
 	LatencyMS  int64         `json:"latency_ms"`
 	OK         bool          `json:"ok"`
 	Err        string        `json:"err,omitempty"`

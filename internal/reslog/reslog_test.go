@@ -23,7 +23,7 @@ func TestWriteAndHeader(t *testing.T) {
 	}
 	pass := true
 	if err := w.Write(metrics.ResultSummary{
-		Time: time.Now(), Mode: "dry-run", Kind: "terms", Query: "hello, world",
+		Time: time.Now(), Mode: "dry-run", Kind: "terms", Gen: "llm", Query: "hello, world",
 		Status: 200, Count: 3, LatencyMS: 42, OK: true, AssertPass: &pass,
 	}); err != nil {
 		t.Fatal(err)
@@ -39,15 +39,15 @@ func TestWriteAndHeader(t *testing.T) {
 	if len(rows) != 2 {
 		t.Fatalf("expected header + 1 row, got %d", len(rows))
 	}
-	if rows[0][0] != "time" || rows[0][8] != "assert" {
+	if rows[0][0] != "time" || rows[0][3] != "gen" || rows[0][9] != "assert" {
 		t.Errorf("header wrong: %v", rows[0])
 	}
 	// The query with a comma must round-trip intact (CSV quoting).
-	if rows[1][3] != "hello, world" {
-		t.Errorf("query not preserved: %q", rows[1][3])
+	if rows[1][3] != "llm" || rows[1][4] != "hello, world" {
+		t.Errorf("gen/query not preserved: %v", rows[1])
 	}
-	if rows[1][8] != "pass" {
-		t.Errorf("assert col = %q", rows[1][8])
+	if rows[1][9] != "pass" {
+		t.Errorf("assert col = %q", rows[1][9])
 	}
 }
 

@@ -56,4 +56,3 @@ var wildQuestionTemplates = []string{
 	"what methodological breakthroughs from unrelated disciplines could plausibly be imported into the study of %s and why has cross-pollination been so slow",
 	"how reliable are the standard dating techniques used in %s given recent recalibrations and which canonical findings would collapse if the error bars widened",
 }
-
