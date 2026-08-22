@@ -83,6 +83,12 @@ func TestSanitizeOneLine(t *testing.T) {
 		"\"quoted\"":            "quoted",
 		"1. first line\nsecond": "first line",
 		"- bullet":              "bullet",
+		// Reasoning-model output: the visible <think> block (terminated or cut
+		// off by the token budget) and leading blank lines must not make a real
+		// answer sanitize to "" (which silently falls back to the CPU generator).
+		"<think>\nhmm, the user wants a question.\n</think>\n\nhow do solar panels work": "how do solar panels work",
+		"\n\nbest hiking trails": "best hiking trails",
+		"<think>\nstill thinking when the budget ran out": "",
 	}
 	for in, want := range cases {
 		if got := sanitizeOneLine(in); got != want {
