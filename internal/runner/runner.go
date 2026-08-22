@@ -268,8 +268,11 @@ func (r *Runner) step(stop <-chan struct{}) time.Duration {
 
 	// Generation gets its own bounded context so a slow model server (e.g. a
 	// heavy reasoning model) cannot eat the search's time budget — if generation
-	// exceeds this, it falls back to the built-in CPU generator.
-	genCtx, genCancel := context.WithTimeout(context.Background(), 30*time.Second)
+	// exceeds this, it falls back to the built-in CPU generator. The bound is
+	// configurable (generation.llm.timeout_seconds) because first calls to a
+	// JIT-loading server or a slow reasoning model can legitimately take long.
+	genCtx, genCancel := context.WithTimeout(context.Background(),
+		time.Duration(cfg.Generation.LLM.TimeoutSeconds)*time.Second)
 	q := gen.Next(genCtx)
 	genCancel()
 
@@ -291,6 +294,7 @@ func (r *Runner) step(stop <-chan struct{}) time.Duration {
 		Time:      time.Now(),
 		Query:     q.Text,
 		Kind:      q.Kind,
+		Gen:       q.Source,
 		Mode:      cfg.Mode,
 		Status:    result.Status,
 		Count:     result.Count,
@@ -330,9 +334,9 @@ func (r *Runner) step(stop <-chan struct{}) time.Duration {
 		}
 	}
 	if err != nil {
-		r.log.Warn("query failed", "query", q.Text, "status", result.Status, "err", err)
+		r.log.Warn("query failed", "query", q.Text, "gen", q.Source, "status", result.Status, "err", err)
 	} else {
-		r.log.Debug("query ok", "query", q.Text, "kind", q.Kind, "count", result.Count, "latency_ms", result.LatencyMS)
+		r.log.Debug("query ok", "query", q.Text, "kind", q.Kind, "gen", q.Source, "count", result.Count, "latency_ms", result.LatencyMS)
 	}
 	if summary.AssertPass != nil && !*summary.AssertPass {
 		r.log.Warn("assertion failed", "query", q.Text, "detail", summary.AssertMsg)

@@ -207,6 +207,8 @@ td.q { max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space:
 .badge.terms { background: #1d3040; color: #7ec8ff; }
 .badge.phrases { background: #2a2440; color: #b6a4ff; }
 .badge.questions { background: #103028; color: #7ee2b8; }
+.badge.gen-llm { background: #3a2a10; color: #ffcf7e; }
+.badge.gen-csv { background: #2e2e33; color: #c9c9d1; }
 .st-ok { color: var(--ok); }
 .st-bad { color: var(--bad); }
 tr.empty td { color: var(--muted); text-align: center; padding: 24px; }

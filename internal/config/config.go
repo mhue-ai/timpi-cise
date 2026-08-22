@@ -186,6 +186,11 @@ type LLM struct {
 	// than the built-in CPU generator. Any type left off falls back to the CPU
 	// generator. If the model server is unreachable, every type falls back.
 	Kinds LLMKinds `json:"kinds"`
+
+	// TimeoutSeconds bounds one model call. Raise it for slow hardware,
+	// reasoning models, or servers that load the model on first request
+	// (LM Studio JIT loading can take well over the 30s default).
+	TimeoutSeconds int `json:"timeout_seconds"`
 }
 
 // LLMKinds is a per-type CPU-vs-model switch.
@@ -355,8 +360,9 @@ func Default() Config {
 				Enabled:  true,      // AI on by default; falls back to CPU if unavailable
 				Provider: LLMOpenAI, // LM Studio / any OpenAI-compatible server
 				BaseURL:  "http://localhost:1234/v1",
-				Model:    "", // pick via "Fetch installed models"
-				Kinds:    LLMKinds{Questions: true},
+				Model:          "", // pick via "Fetch installed models"
+				Kinds:          LLMKinds{Questions: true},
+				TimeoutSeconds: 60, // generous: first call may JIT-load the model
 			},
 		},
 		PublicWeb: PublicWeb{
@@ -532,6 +538,9 @@ func (c *Config) Sanitize() {
 	}
 	if c.Browser.TimeoutSeconds <= 0 {
 		c.Browser.TimeoutSeconds = 30
+	}
+	if c.Generation.LLM.TimeoutSeconds <= 0 {
+		c.Generation.LLM.TimeoutSeconds = 60
 	}
 }
 

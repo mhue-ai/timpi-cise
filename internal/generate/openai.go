@@ -5,10 +5,22 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
-	"time"
 )
+
+// bodySnippet reads a short prefix of an HTTP error body so server-side detail
+// ("model not found", "no model loaded", ...) reaches the log instead of a
+// bare status code.
+func bodySnippet(r io.Reader) string {
+	b, _ := io.ReadAll(io.LimitReader(r, 300))
+	s := strings.Join(strings.Fields(string(b)), " ")
+	if s == "" {
+		return "(empty body)"
+	}
+	return s
+}
 
 // openaiClient talks to any OpenAI-compatible chat-completions endpoint. This
 // covers most local model servers — LM Studio, llama.cpp's server, Jan,
@@ -27,7 +39,10 @@ func newOpenAIClient(baseURL, model, apiKey string) *openaiClient {
 		baseURL: strings.TrimRight(baseURL, "/"),
 		model:   model,
 		apiKey:  apiKey,
-		hc:      &http.Client{Timeout: 60 * time.Second}, // reasoning models can take a few seconds
+		// No client-level timeout: every call carries a context bounded by
+		// generation.llm.timeout_seconds, and a fixed cap here would silently
+		// override a raised config value.
+		hc: &http.Client{},
 	}
 }
 
@@ -79,7 +94,7 @@ func (c *openaiClient) complete(ctx context.Context, prompt string, maxTokens in
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("openai-compatible server status %d", resp.StatusCode)
+		return "", fmt.Errorf("openai-compatible server status %d: %s", resp.StatusCode, bodySnippet(resp.Body))
 	}
 	var out oaResp
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {

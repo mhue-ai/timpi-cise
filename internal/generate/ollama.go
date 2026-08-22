@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"time"
 )
 
 // ollamaClient talks to a local Ollama server (https://ollama.com) to generate
@@ -23,7 +22,10 @@ func newOllamaClient(baseURL, model string) *ollamaClient {
 	return &ollamaClient{
 		baseURL: baseURL,
 		model:   model,
-		hc:      &http.Client{Timeout: 60 * time.Second}, // reasoning models can take a few seconds
+		// No client-level timeout: every call carries a context bounded by
+		// generation.llm.timeout_seconds, and a fixed cap here would silently
+		// override a raised config value.
+		hc: &http.Client{},
 	}
 }
 
@@ -63,7 +65,7 @@ func (c *ollamaClient) complete(ctx context.Context, prompt string, maxTokens in
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("ollama status %d", resp.StatusCode)
+		return "", fmt.Errorf("ollama status %d: %s", resp.StatusCode, bodySnippet(resp.Body))
 	}
 	var out ollamaResp
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
