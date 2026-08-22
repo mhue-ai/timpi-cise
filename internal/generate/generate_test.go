@@ -2,6 +2,7 @@ package generate
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -145,5 +146,34 @@ func TestSanitizeOneLine(t *testing.T) {
 		if got := sanitizeOneLine(in, 200); got != want {
 			t.Errorf("sanitizeOneLine(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// flakyLLM fails with errOnlyReasoning once, then answers — the observed
+// behavior of reasoning models that occasionally think past their budget.
+type flakyLLM struct{ calls int }
+
+func (f *flakyLLM) complete(_ context.Context, _ string, _ int) (string, error) {
+	f.calls++
+	if f.calls == 1 {
+		return "", fmt.Errorf("llm: %w", errOnlyReasoning)
+	}
+	return "how do tides interact with coastal aquifers", nil
+}
+
+func TestFromModelRetriesAfterReasoningOnlyReply(t *testing.T) {
+	c := config.Default().Generation
+	c.LLM.Enabled = true
+	c.LLM.Kinds.Questions = true
+	g := New(c, nil)
+	f := &flakyLLM{}
+	g.llm = f
+
+	text, src := g.question(context.Background())
+	if src != SourceLLM || text != "how do tides interact with coastal aquifers" {
+		t.Fatalf("got (%q, %s), want the model answer on retry", text, src)
+	}
+	if f.calls != 2 {
+		t.Fatalf("model called %d times, want 2 (one retry)", f.calls)
 	}
 }

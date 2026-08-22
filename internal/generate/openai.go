@@ -45,6 +45,11 @@ func newOpenAIClient(baseURL, model, apiKey string) *openaiClient {
 type oaMessage struct {
 	Role    string `json:"role"`
 	Content string `json:"content"`
+	// Reasoning models served with "separate reasoning content" (LM Studio,
+	// vLLM, ...) put their thinking here; Content then holds only the final
+	// answer — and is empty when the token budget ran out mid-thought.
+	ReasoningContent string `json:"reasoning_content"`
+	Reasoning        string `json:"reasoning"`
 }
 
 type oaReq struct {
@@ -102,7 +107,11 @@ func (c *openaiClient) complete(ctx context.Context, prompt string, maxTokens in
 	if len(out.Choices) == 0 {
 		return "", fmt.Errorf("llm: empty response")
 	}
-	return out.Choices[0].Message.Content, nil
+	msg := out.Choices[0].Message
+	if reasoning := msg.ReasoningContent + msg.Reasoning; strings.TrimSpace(msg.Content) == "" && strings.TrimSpace(reasoning) != "" {
+		return "", fmt.Errorf("%w (%d chars of reasoning, no answer)", errOnlyReasoning, len(reasoning))
+	}
+	return msg.Content, nil
 }
 
 // listModels returns the models the server advertises (GET {base}/models, the

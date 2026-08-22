@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 )
 
 // ollamaClient talks to a local Ollama server (https://ollama.com) to generate
@@ -38,6 +39,9 @@ type ollamaReq struct {
 
 type ollamaResp struct {
 	Response string `json:"response"`
+	// Thinking holds a reasoning model's chain of thought when think mode is
+	// on; Response is then empty if the token budget ran out mid-thought.
+	Thinking string `json:"thinking,omitempty"`
 	Error    string `json:"error,omitempty"`
 }
 
@@ -73,6 +77,9 @@ func (c *ollamaClient) complete(ctx context.Context, prompt string, maxTokens in
 	}
 	if out.Error != "" {
 		return "", fmt.Errorf("ollama: %s", out.Error)
+	}
+	if strings.TrimSpace(out.Response) == "" && strings.TrimSpace(out.Thinking) != "" {
+		return "", fmt.Errorf("%w (%d chars of reasoning, no answer)", errOnlyReasoning, len(out.Thinking))
 	}
 	return out.Response, nil
 }
