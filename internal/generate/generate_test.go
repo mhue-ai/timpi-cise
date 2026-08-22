@@ -77,6 +77,43 @@ func TestZipfHeadBias(t *testing.T) {
 	}
 }
 
+func TestWildGeneration(t *testing.T) {
+	ctx := context.Background()
+	c := config.Default().Generation
+	c.Mode = config.GenMixed
+	c.Source = config.SourceBuiltin
+	c.Wild = true
+	c.LLM.Enabled = false
+	g := New(c, nil)
+
+	kinds := map[string]bool{}
+	for i := 0; i < 12; i++ {
+		q := g.Next(ctx)
+		if strings.TrimSpace(q.Text) == "" {
+			t.Fatal("wild mode produced an empty query")
+		}
+		if q.Source != SourceCPU {
+			t.Fatalf("wild CPU query has source %q, want %q", q.Source, SourceCPU)
+		}
+		kinds[q.Kind] = true
+		if q.Kind == config.GenQuestions && len(strings.Fields(q.Text)) < 15 {
+			t.Errorf("wild question is not long/elaborate: %q", q.Text)
+		}
+	}
+	if len(kinds) != 3 {
+		t.Errorf("wild mixed rotation produced kinds %v, want all three", kinds)
+	}
+
+	// Wild overrides the realistic corpus: realistic + wild must rotate through
+	// the wild generators instead of drawing everyday realistic queries.
+	c.Mode = config.GenRealistic
+	g = New(c, nil)
+	q := g.Next(ctx)
+	if q.Source != SourceCPU || strings.TrimSpace(q.Text) == "" {
+		t.Fatalf("wild realistic override produced %+v", q)
+	}
+}
+
 func TestSanitizeOneLine(t *testing.T) {
 	cases := map[string]string{
 		"  hello world  ":       "hello world",
@@ -91,7 +128,7 @@ func TestSanitizeOneLine(t *testing.T) {
 		"<think>\nstill thinking when the budget ran out": "",
 	}
 	for in, want := range cases {
-		if got := sanitizeOneLine(in); got != want {
+		if got := sanitizeOneLine(in, 200); got != want {
 			t.Errorf("sanitizeOneLine(%q) = %q, want %q", in, got, want)
 		}
 	}

@@ -87,12 +87,12 @@ func TestPrompt(ctx context.Context, cfg config.LLM) (string, error) {
 	default:
 		c = newOllamaClient(cfg.BaseURL, cfg.Model)
 	}
-	prompt, maxTok := promptFor(config.GenQuestions, topics[rand.IntN(len(topics))])
+	prompt, maxTok := promptFor(config.GenQuestions, topics[rand.IntN(len(topics))], false)
 	out, err := c.complete(ctx, prompt, maxTok)
 	if err != nil {
 		return "", err
 	}
-	q := sanitizeOneLine(out)
+	q := sanitizeOneLine(out, 200)
 	if q == "" {
 		return "", fmt.Errorf("model replied but the answer sanitized to empty (raw: %s)", snippet(out, 160))
 	}
@@ -163,11 +163,16 @@ func (g *Generator) Next(ctx context.Context) Query {
 		return q
 	}
 
-	if g.cfg.Mode == config.GenRealistic {
+	// Wild mode overrides the realistic corpus: its whole point is queries far
+	// outside real-world traffic, so realistic falls through to the rotation.
+	if g.cfg.Mode == config.GenRealistic && !g.cfg.Wild {
 		return g.realistic()
 	}
 
 	kind := g.cfg.Mode
+	if kind == config.GenRealistic {
+		kind = config.GenMixed
+	}
 	if kind == config.GenMixed {
 		kinds := []string{config.GenTerms, config.GenPhrases, config.GenQuestions}
 		kind = kinds[g.rotate%len(kinds)]
@@ -233,7 +238,7 @@ func (g *Generator) useModel(kind string) bool {
 // is logged. To avoid flooding the log when a server is down, the failure is
 // warned once and then dropped to debug until a call succeeds again.
 func (g *Generator) fromModel(ctx context.Context, kind, topic string) string {
-	prompt, maxTok := promptFor(kind, topic)
+	prompt, maxTok := promptFor(kind, topic, g.cfg.Wild)
 	start := time.Now()
 	out, err := g.llm.complete(ctx, prompt, maxTok)
 	elapsed := time.Since(start).Milliseconds()
@@ -247,7 +252,11 @@ func (g *Generator) fromModel(ctx context.Context, kind, topic string) string {
 		}
 		return ""
 	}
-	res := sanitizeOneLine(out)
+	maxLen := 200
+	if g.cfg.Wild {
+		maxLen = 400 // wild questions are deliberately long — don't truncate them
+	}
+	res := sanitizeOneLine(out, maxLen)
 	if res == "" {
 		// Include what the model actually sent — this is usually a reasoning
 		// model whose visible answer was empty (all budget spent "thinking")
@@ -283,7 +292,29 @@ func snippet(s string, n int) string {
 // with a small budget they spend it all reasoning and return empty content.
 // These are caps: ordinary instruct models stop at their end token well before
 // the cap, so a larger budget costs them nothing.
-func promptFor(kind, topic string) (prompt string, maxTokens int) {
+func promptFor(kind, topic string, wild bool) (prompt string, maxTokens int) {
+	if wild {
+		switch kind {
+		case config.GenTerms:
+			return fmt.Sprintf(
+				"Give ONE exceptionally esoteric, obscure web search term (2-5 words) "+
+					"from the same intellectual territory as \"%s\" — the kind of rare, "+
+					"scholarly phrase almost nobody searches for. Reply with only the "+
+					"term, no punctuation, no quotes.", topic), 1024
+		case config.GenPhrases:
+			return fmt.Sprintf(
+				"Give ONE dense, arcane multi-word search phrase (6-12 words) about an "+
+					"obscure corner of \"%s\" — obscure scholarship, contested evidence, "+
+					"or a deep technical niche. Reply with only the phrase, no quotes.", topic), 1280
+		default: // questions
+			return fmt.Sprintf(
+				"Generate ONE long, elaborate, highly specific search-engine question "+
+					"(25-60 words, multiple clauses) about an exceptionally esoteric "+
+					"aspect of \"%s\" — the kind of question a researcher deep in the "+
+					"field would type. Reply with only the question, no quotes, no "+
+					"preamble.", topic), 2048
+		}
+	}
 	switch kind {
 	case config.GenTerms:
 		return fmt.Sprintf(
@@ -303,14 +334,30 @@ func promptFor(kind, topic string) (prompt string, maxTokens int) {
 
 func (g *Generator) pick(s []string) string { return s[g.rng.IntN(len(s))] }
 
+// pickTopic returns a seed topic for generation — from the esoteric wild
+// corpus when wild mode is on, else from the everyday topic list.
+func (g *Generator) pickTopic() string {
+	if g.cfg.Wild {
+		return g.pick(wildTopics)
+	}
+	return g.pick(topics)
+}
+
 // term returns a short generic query and its source. When the model is routed
 // for terms and reachable it is used; otherwise the CPU generator produces a
 // topic, optionally narrowed by a noun.
 func (g *Generator) term(ctx context.Context) (string, string) {
 	if g.useModel(config.GenTerms) {
-		if t := g.fromModel(ctx, config.GenTerms, g.pick(topics)); t != "" {
+		if t := g.fromModel(ctx, config.GenTerms, g.pickTopic()); t != "" {
 			return t, SourceLLM
 		}
+	}
+	if g.cfg.Wild {
+		t := g.pick(wildTopics)
+		if g.rng.IntN(2) == 0 {
+			return t, SourceCPU
+		}
+		return t + " " + g.pick(wildNouns), SourceCPU
 	}
 	t := g.pick(topics)
 	if g.rng.IntN(2) == 0 {
@@ -323,8 +370,21 @@ func (g *Generator) term(ctx context.Context) (string, string) {
 // for phrases and reachable, else from a CPU template.
 func (g *Generator) phrase(ctx context.Context) (string, string) {
 	if g.useModel(config.GenPhrases) {
-		if p := g.fromModel(ctx, config.GenPhrases, g.pick(topics)); p != "" {
+		if p := g.fromModel(ctx, config.GenPhrases, g.pickTopic()); p != "" {
 			return p, SourceLLM
+		}
+	}
+	if g.cfg.Wild {
+		adj, topic, noun := g.pick(wildAdjectives), g.pick(wildTopics), g.pick(wildNouns)
+		switch g.rng.IntN(4) {
+		case 0:
+			return adj + " " + topic + " " + noun, SourceCPU
+		case 1:
+			return "disputed " + noun + " of " + topic, SourceCPU
+		case 2:
+			return "annotated bibliography of " + adj + " " + topic, SourceCPU
+		default:
+			return topic + " " + noun + " controversies", SourceCPU
 		}
 	}
 	tmpl := g.pick(phraseTemplates)
@@ -345,9 +405,12 @@ func (g *Generator) phrase(ctx context.Context) (string, string) {
 // when routed for questions and reachable, else from a CPU template.
 func (g *Generator) question(ctx context.Context) (string, string) {
 	if g.useModel(config.GenQuestions) {
-		if q := g.fromModel(ctx, config.GenQuestions, g.pick(topics)); q != "" {
+		if q := g.fromModel(ctx, config.GenQuestions, g.pickTopic()); q != "" {
 			return q, SourceLLM
 		}
+	}
+	if g.cfg.Wild {
+		return fmt.Sprintf(g.pick(wildQuestionTemplates), g.pick(wildTopics)), SourceCPU
 	}
 	tmpl := g.pick(questionTemplates)
 	return fmt.Sprintf(tmpl, g.pick(topics)), SourceCPU
@@ -358,12 +421,12 @@ func (g *Generator) question(ctx context.Context) (string, string) {
 // the token budget ran out mid-thought.
 var thinkRE = regexp.MustCompile(`(?s)<think>.*?(</think>|$)`)
 
-// sanitizeOneLine trims a model response down to a single clean query line.
-// Reasoning-model output ("<think>...</think>\n\nanswer", or answers preceded
-// by blank lines) previously sanitized to "" and silently fell back to the CPU
-// generator — so the reasoning markup is stripped and leading blank lines are
-// skipped before the first line is taken.
-func sanitizeOneLine(s string) string {
+// sanitizeOneLine trims a model response down to a single clean query line of
+// at most maxLen bytes. Reasoning-model output ("<think>...</think>\n\nanswer",
+// or answers preceded by blank lines) previously sanitized to "" and silently
+// fell back to the CPU generator — so the reasoning markup is stripped and
+// leading blank lines are skipped before the first line is taken.
+func sanitizeOneLine(s string, maxLen int) string {
 	s = thinkRE.ReplaceAllString(s, "")
 	s = strings.TrimSpace(s)
 	if i := strings.IndexAny(s, "\n\r"); i >= 0 {
@@ -372,8 +435,8 @@ func sanitizeOneLine(s string) string {
 	s = strings.Trim(s, "\"'` ")
 	// Strip a leading list marker like "1." or "- ".
 	s = strings.TrimLeft(s, "-*0123456789. ")
-	if len(s) > 200 {
-		s = s[:200]
+	if len(s) > maxLen {
+		s = s[:maxLen]
 	}
 	return strings.TrimSpace(s)
 }
