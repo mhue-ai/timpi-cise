@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Operator console — NTMPI desk</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <a href="#main" class="skip-link">Skip to content</a>
+
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">⇄</span>
+      <div>
+        <h1>Operator console</h1>
+        <p class="tag" id="chainLine">NTMPI desk</p>
+      </div>
+    </div>
+    <div>
+      <a href="/">Public site</a>
+      <button type="button" class="btn btn-small" id="logoutBtn" hidden>Sign out</button>
+    </div>
+  </header>
+
+  <main id="main" class="wide">
+    <section class="panel" id="loginPanel" aria-labelledby="loginHeading">
+      <h2 id="loginHeading">Sign in</h2>
+      <p class="sub">Enter the desk's admin token.</p>
+      <label for="token">Admin token</label>
+      <input type="text" id="token" autocomplete="off" spellcheck="false" />
+      <div id="loginError" class="msg msg-bad hidden" role="alert"></div>
+      <div class="actions"><button type="button" class="btn btn-go" id="loginBtn">Sign in</button></div>
+    </section>
+
+    <div id="console" hidden>
+      <div class="cards">
+        <div class="card"><div class="k">Awaiting payout</div><div class="v warn" id="tPayout">0</div></div>
+        <div class="card"><div class="k">USDC owed</div><div class="v warn" id="tOwed">0</div></div>
+        <div class="card"><div class="k">Needs review</div><div class="v" id="tReview">0</div></div>
+        <div class="card"><div class="k">Awaiting deposit</div><div class="v" id="tWaiting">0</div></div>
+        <div class="card"><div class="k">Paid all time</div><div class="v ok" id="tPaid">0</div></div>
+        <div class="card"><div class="k">NTMPI bought</div><div class="v" id="tBought">0</div></div>
+      </div>
+
+      <section class="panel" aria-labelledby="setHeading">
+        <h2 id="setHeading">Desk settings</h2>
+        <p class="sub">The rate is yours to set — there is no oracle behind it. Changing it does not touch quotes already issued; those keep the rate they were locked at.</p>
+        <div class="row">
+          <div>
+            <label for="rate">Rate (USDC per NTMPI)</label>
+            <input type="text" id="rate" inputmode="decimal" autocomplete="off" />
+          </div>
+          <div>
+            <label for="spread">Desk fee (basis points)</label>
+            <input type="text" id="spread" inputmode="numeric" autocomplete="off" />
+          </div>
+          <div>
+            <label for="paused">Accepting orders</label>
+            <select id="paused">
+              <option value="false">Open</option>
+              <option value="true">Paused</option>
+            </select>
+          </div>
+        </div>
+        <div id="setMsg" class="msg hidden" role="status"></div>
+        <div class="actions">
+          <button type="button" class="btn btn-go" id="saveSettings">Save settings</button>
+          <span class="hint" id="depositLine"></span>
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="ordersHeading">
+        <h2 id="ordersHeading">Orders</h2>
+        <div class="toolbar">
+          <select id="stateFilter">
+            <option value="confirmed">Awaiting payout</option>
+            <option value="review">Needs review</option>
+            <option value="awaiting_deposit">Awaiting deposit</option>
+            <option value="paid">Paid</option>
+            <option value="all">All</option>
+          </select>
+          <input type="text" id="search" placeholder="Search code, address, tx…" autocomplete="off" />
+          <button type="button" class="btn btn-small" id="refreshBtn">Refresh</button>
+          <span class="hint" id="listHint"></span>
+        </div>
+        <div style="overflow-x:auto">
+          <table>
+            <thead>
+              <tr>
+                <th>Code</th><th>State</th><th class="num">NTMPI in</th><th class="num">USDC out</th>
+                <th>Network</th><th>Payout address</th><th>Created</th>
+              </tr>
+            </thead>
+            <tbody id="rows"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="panel" id="detailPanel" hidden aria-labelledby="detailHeading">
+        <h2 id="detailHeading">Order <span id="dCode"></span> <span class="pill" id="dPill"></span></h2>
+        <dl class="kv">
+          <dt>Received</dt><dd id="dReceived">—</dd>
+          <dt>Pay this</dt><dd id="dPayable">—</dd>
+          <dt>To</dt><dd id="dTo" class="mono">—</dd>
+          <dt>Deposit tx</dt><dd id="dTx" class="mono">—</dd>
+          <dt>From</dt><dd id="dFrom" class="mono">—</dd>
+          <dt>Refund to</dt><dd id="dRefund" class="mono">—</dd>
+          <dt>Contact</dt><dd id="dContact">—</dd>
+          <dt>Quote</dt><dd id="dQuote">—</dd>
+        </dl>
+        <div id="dReview" class="msg msg-warn hidden" role="status"></div>
+
+        <div class="detail">
+          <div class="row">
+            <div>
+              <label for="dTxInput">Attach or re-check a deposit transaction</label>
+              <input type="text" id="dTxInput" placeholder="Neutaro tx hash" autocomplete="off" spellcheck="false" />
+            </div>
+            <div>
+              <label for="dRef">USDC payout reference</label>
+              <input type="text" id="dRef" placeholder="USDC tx hash you just sent" autocomplete="off" spellcheck="false" />
+            </div>
+          </div>
+          <label for="dNote">Note</label>
+          <textarea id="dNote" placeholder="Anything worth recording against this order"></textarea>
+          <div id="dMsg" class="msg hidden" role="status"></div>
+          <div class="actions">
+            <button type="button" class="btn btn-small" id="recheckBtn">Check chain</button>
+            <button type="button" class="btn btn-small" id="noteBtn">Add note</button>
+            <button type="button" class="btn btn-go btn-small" id="paidBtn">Mark USDC sent</button>
+            <button type="button" class="btn btn-small btn-danger" id="cancelBtn">Cancel order</button>
+          </div>
+          <p class="hint">“Mark USDC sent” only records what you already did in your own wallet — this desk never moves funds.</p>
+        </div>
+
+        <ul class="notes" id="dNotes"></ul>
+      </section>
+    </div>
+  </main>
+
+  <script src="/admin.js"></script>
+</body>
+</html>

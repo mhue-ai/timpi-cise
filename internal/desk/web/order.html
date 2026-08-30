@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Your order — NTMPI to USDC</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <a href="#main" class="skip-link">Skip to content</a>
+
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">⇄</span>
+      <div>
+        <h1 id="codeHeading">Order</h1>
+        <p class="tag">Keep this page's address — it is the only link to your order.</p>
+      </div>
+    </div>
+    <a href="/">New order</a>
+  </header>
+
+  <main id="main">
+    <div id="loadError" class="msg msg-bad hidden" role="alert"></div>
+
+    <section class="panel" id="statusPanel" aria-labelledby="statusHeading" hidden>
+      <h2 id="statusHeading">Status <span class="pill" id="statePill">—</span></h2>
+      <p class="sub" id="stateNote"></p>
+      <dl class="kv">
+        <dt>You send</dt><dd id="kQuoted">—</dd>
+        <dt>You receive</dt><dd id="kPayout">—</dd>
+        <dt>Rate locked</dt><dd id="kRate">—</dd>
+        <dt>Quote valid until</dt><dd id="kExpiry">—</dd>
+        <dt>Paid to</dt><dd id="kPayoutAddr" class="mono">—</dd>
+      </dl>
+    </section>
+
+    <section class="panel" id="depositPanel" aria-labelledby="depHeading" hidden>
+      <h2 id="depHeading">Send your NTMPI</h2>
+      <p class="sub">Both fields must be exact. The memo is how your deposit is matched to this order.</p>
+
+      <label for="depAddr">Deposit address (Neutaro chain)</label>
+      <div class="copyfield">
+        <code id="depAddr">—</code>
+        <button type="button" class="btn btn-small" data-copy="depAddr">Copy</button>
+      </div>
+
+      <label for="depMemo">Memo — required</label>
+      <div class="copyfield">
+        <code id="depMemo">—</code>
+        <button type="button" class="btn btn-small" data-copy="depMemo">Copy</button>
+      </div>
+
+      <label for="depAmount">Amount</label>
+      <div class="copyfield">
+        <code id="depAmount">—</code>
+        <button type="button" class="btn btn-small" data-copy="depAmount">Copy</button>
+      </div>
+      <p class="hint">Send NTMPI only, on the Neutaro chain. Any other token sent here has to be returned by hand.</p>
+
+      <div class="detail">
+        <h3 style="font-size:14px;margin:0 0 6px">Already sent it?</h3>
+        <label for="txhash">Paste the transaction hash</label>
+        <input type="text" id="txhash" autocomplete="off" spellcheck="false" placeholder="64 hex characters" />
+        <div id="checkError" class="msg msg-bad hidden" role="alert"></div>
+        <div class="actions">
+          <button type="button" class="btn btn-go" id="checkBtn">Check the chain</button>
+          <span class="hint" id="checkHint"></span>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel" id="resultPanel" aria-labelledby="resHeading" hidden>
+      <h2 id="resHeading">Deposit</h2>
+      <dl class="kv">
+        <dt>Received</dt><dd id="kReceived">—</dd>
+        <dt>Transaction</dt><dd id="kTx" class="mono">—</dd>
+        <dt>USDC owed</dt><dd id="kOwed">—</dd>
+        <dt id="kPaidRefLabel" hidden>USDC sent</dt><dd id="kPaidRef" class="mono" hidden>—</dd>
+      </dl>
+      <div id="reviewNote" class="msg msg-warn hidden" role="status"></div>
+    </section>
+  </main>
+
+  <footer>
+    <p id="contactLine"></p>
+    <p>Bookmark this page. Anyone with this link can see the order, so do not share it.</p>
+  </footer>
+
+  <script src="/app.js"></script>
+</body>
+</html>

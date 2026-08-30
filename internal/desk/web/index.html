@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Sell NTMPI for USDC</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <a href="#main" class="skip-link">Skip to content</a>
+
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">⇄</span>
+      <div>
+        <h1>NTMPI &rarr; USDC</h1>
+        <p class="tag">A small over-the-counter desk. You send NTMPI, we send USDC.</p>
+      </div>
+    </div>
+    <a href="/admin">Operator</a>
+  </header>
+
+  <main id="main">
+    <div id="pausedBanner" class="msg msg-warn hidden" role="status"></div>
+
+    <div class="rateline">
+      <div><span class="k">Rate</span><span class="v" id="rateV">—</span></div>
+      <div><span class="k">Desk fee</span><span class="v" id="spreadV">—</span></div>
+      <div><span class="k">Order size</span><span class="v" id="limitsV">—</span></div>
+      <div><span class="k">Quote held for</span><span class="v" id="ttlV">—</span></div>
+    </div>
+
+    <section class="panel" aria-labelledby="formHeading">
+      <h2 id="formHeading">Start an order</h2>
+      <p class="sub">Nothing is sent yet. You will get a deposit address and a memo on the next screen, and you send the NTMPI yourself from your own wallet.</p>
+
+      <form id="orderForm" novalidate>
+        <label for="ntmpi">How much NTMPI are you selling?</label>
+        <input type="text" id="ntmpi" name="ntmpi" inputmode="decimal" autocomplete="off"
+               placeholder="e.g. 25000" aria-describedby="ntmpiHint" />
+        <p class="hint" id="ntmpiHint">On the Neutaro chain (<span class="mono">Neutaro-1</span>). Whole NTMPI or up to six decimals.</p>
+
+        <div class="quotebox" id="quoteBox" aria-live="polite">
+          <div class="big" id="quoteV">You receive —</div>
+          <div class="small" id="quoteSmall">Enter an amount to see the payout.</div>
+        </div>
+
+        <div class="row">
+          <div>
+            <label for="network">Pay me USDC on</label>
+            <select id="network" name="network"></select>
+            <p class="hint" id="networkHint">&nbsp;</p>
+          </div>
+          <div>
+            <label for="payout">USDC address</label>
+            <input type="text" id="payout" name="payout" autocomplete="off" spellcheck="false" placeholder="0x…" />
+            <p class="hint">Double-check this. USDC transfers cannot be reversed.</p>
+          </div>
+        </div>
+
+        <div class="row">
+          <div>
+            <label for="refund">Refund address <span style="opacity:.7">(optional)</span></label>
+            <input type="text" id="refund" name="refund" autocomplete="off" spellcheck="false" placeholder="neutaro1…" />
+            <p class="hint">Used only if something goes wrong and the NTMPI has to go back. Defaults to the wallet you send from.</p>
+          </div>
+          <div>
+            <label for="contact">Contact <span style="opacity:.7">(optional)</span></label>
+            <input type="text" id="contact" name="contact" autocomplete="off" placeholder="email or handle" />
+            <p class="hint">So the desk can reach you if an order needs a manual check.</p>
+          </div>
+        </div>
+
+        <div class="check">
+          <input type="checkbox" id="ack" />
+          <label for="ack">I have checked the USDC address and network above, and I understand the payout is sent by hand — not instantly.</label>
+        </div>
+
+        <div id="formError" class="msg msg-bad hidden" role="alert"></div>
+
+        <div class="actions">
+          <button type="submit" class="btn btn-go" id="submitBtn">Get a deposit address</button>
+          <span class="hint" id="busyHint"></span>
+        </div>
+      </form>
+    </section>
+
+    <section class="panel">
+      <h2>How it works</h2>
+      <ol class="steps">
+        <li>
+          <h3>You get an address and a memo</h3>
+          <p>Both are shown on the next screen. The memo is what ties your deposit to your order — a deposit without it needs a manual check.</p>
+        </li>
+        <li>
+          <h3>You send the NTMPI</h3>
+          <p>From your own wallet, on the Neutaro chain. The desk never asks for a seed phrase, a private key, or a wallet connection.</p>
+        </li>
+        <li>
+          <h3>The desk verifies it on-chain</h3>
+          <p>Paste the transaction hash and the site checks the Neutaro chain itself. Neutaro blocks are final as soon as they are produced, so there is no confirmation wait.</p>
+        </li>
+        <li>
+          <h3>A human sends your USDC</h3>
+          <p id="payoutHours">Payouts are sent by hand from the operator's own wallet, and the transaction reference appears on your order page.</p>
+        </li>
+      </ol>
+    </section>
+  </main>
+
+  <footer>
+    <p id="operatorLine"></p>
+    <p>This desk buys NTMPI for USDC at a price it sets itself. It is not an exchange, holds no order book, and quotes no market price. NTMPI's public markets are extremely thin — compare before you trade.</p>
+  </footer>
+
+  <script src="/app.js"></script>
+</body>
+</html>
